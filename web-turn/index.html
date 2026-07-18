@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TURN — fiat, turned crypto · peg simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23eda100'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' font-family='sans-serif' font-weight='700' fill='%233d2a00'%3ET%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --page: #f9f9f7;
+    --surface-1: #fcfcfb;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6;  /* TURN */
+    --series-2: #1baf7a;  /* USD cash */
+    --series-3: #eda100;  /* Bitcoin */
+    --meter-track: #cde2fb;
+    --meter-fill: #2a78d6;
+    --status-good: #0ca30c;
+    --status-good-text: #006300;
+    --status-critical: #d03b3b;
+    --gold: #eda100;
+    --chip-bg: rgba(11,11,11,0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0d0d0d;
+      --surface-1: #1a1a19;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-2: #199e70;
+      --series-3: #c98500;
+      --meter-track: #104281;
+      --meter-fill: #3987e5;
+      --status-good: #0ca30c;
+      --status-good-text: #0ca30c;
+      --status-critical: #d03b3b;
+      --gold: #c98500;
+      --chip-bg: rgba(255,255,255,0.07);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+    padding: 20px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  /* ---- header ---- */
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .coin {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #ffd968, #eda100 58%, #a86e00);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #3d2a00; font-weight: 800; font-size: 15px;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.35);
+  }
+  h1 { font-size: 19px; font-weight: 700; }
+  h1 span { color: var(--text-secondary); font-weight: 500; }
+  .badges { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .badge {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    background: var(--chip-bg); color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+  .badge b { color: var(--text-primary); font-weight: 600; }
+
+  /* ---- cards & grid ---- */
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+  }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .grid-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 900px) { .grid-main { grid-template-columns: 1fr; } }
+  .grid-bottom { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .grid-bottom { grid-template-columns: 1fr; } }
+
+  /* ---- stat tiles ---- */
+  .tile .label { font-size: 12px; color: var(--text-secondary); }
+  .tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .delta-up { color: var(--status-good-text); font-size: 12px; font-weight: 600; }
+  .delta-down { color: var(--status-critical); font-size: 12px; font-weight: 600; }
+  .meter { height: 8px; border-radius: 4px; background: var(--meter-track); margin-top: 8px; overflow: hidden; }
+  .meter > div { height: 100%; border-radius: 4px; background: var(--meter-fill); width: 0%; transition: width .4s; }
+
+  /* ---- chart ---- */
+  .card h2 { font-size: 15px; font-weight: 650; }
+  .card .subtitle { font-size: 12.5px; color: var(--text-secondary); margin: 2px 0 10px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; }
+  .chart-box { position: relative; }
+  .chart-box svg { width: 100%; height: auto; display: block; }
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.14); min-width: 150px; z-index: 5;
+  }
+  .tooltip .t-head { font-weight: 650; margin-bottom: 4px; }
+  .tooltip .t-row { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+  .tooltip .t-row b { margin-left: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  details.table-view { margin-top: 10px; }
+  details.table-view summary { font-size: 12.5px; color: var(--text-secondary); cursor: pointer; }
+  .table-scroll { max-height: 220px; overflow: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { position: sticky; top: 0; background: var(--surface-1); color: var(--text-secondary); font-weight: 600; }
+
+  /* ---- desk ---- */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button {
+    flex: 1; padding: 7px 0; border-radius: 8px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .tabs button.active { background: var(--chip-bg); color: var(--text-primary); }
+  .field label { font-size: 12px; color: var(--text-secondary); display: block; margin-bottom: 4px; }
+  .field input {
+    width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--page); color: var(--text-primary); font-size: 15px;
+  }
+  .quote { font-size: 12.5px; color: var(--text-secondary); margin: 10px 0; }
+  .quote b { color: var(--text-primary); }
+  .exec {
+    width: 100%; padding: 10px 0; border: none; border-radius: 8px;
+    background: var(--series-1); color: #fff; font-size: 14px; font-weight: 650; cursor: pointer;
+  }
+  .exec:disabled { opacity: .45; cursor: not-allowed; }
+  .balances { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .balances b { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+  /* ---- oracle ---- */
+  .oracle-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+  .oracle-row:last-of-type { border-bottom: none; }
+  .oracle-row .k { color: var(--text-secondary); }
+  .oracle-row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px; }
+  .pill.good { background: color-mix(in srgb, var(--status-good) 14%, transparent); color: var(--status-good-text); }
+  .pill.critical { background: color-mix(in srgb, var(--status-critical) 14%, transparent); color: var(--status-critical); }
+  .breaker {
+    margin-top: 12px; width: 100%; padding: 8px 0; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 600;
+  }
+
+  /* ---- log ---- */
+  .log { list-style: none; max-height: 260px; overflow: auto; }
+  .log li { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 12.5px; }
+  .log .time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .log .chip { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--text-secondary); white-space: nowrap; }
+  .log .chip.mint { color: var(--status-good-text); }
+  .log .chip.redeem { color: var(--series-1); }
+  .log .chip.alert { color: var(--status-critical); }
+  .log .chip.fill { color: var(--series-2); }
+  .log .chip.llf { color: #ec835a; }
+
+  /* ---- venue ---- */
+  .grid-venue { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 900px) { .grid-venue { grid-template-columns: 1fr; } }
+  .quote-row { display: flex; gap: 10px; margin: 10px 0; }
+  .qbox { flex: 1; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .qbox .ql { font-size: 11px; color: var(--muted); letter-spacing: .05em; }
+  .qbox .qv { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .qbox .qd { font-size: 11px; color: var(--text-secondary); }
+  .tape { list-style: none; font-size: 12px; max-height: 120px; overflow: auto; }
+  .tape li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--grid); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .sell-row { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+  .sell-row .exec { flex: 1; }
+  .vstat { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+  .vstat:last-of-type { border-bottom: none; }
+  .vstat .k { color: var(--text-secondary); }
+  .vstat .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  @media (max-width: 520px) {
+    .quote-row { flex-direction: column; }
+    .sell-row { flex-wrap: wrap; }
+    .sell-row .breaker { width: 100%; }
+  }
+  footer { margin-top: 16px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body data-palette="#2a78d6,#1baf7a,#eda100" data-mode="light">
+<div class="wrap">
+
+  <header>
+    <div class="coin">T</div>
+    <h1>TURN <span>— fiat, turned crypto</span></h1>
+    <div class="badges">
+      <span class="badge">Peg <b>1 TURN = 0.0001 g Au 999.9</b></span>
+      <span class="badge">Chain <b>Solana</b> (simulated)</span>
+      <span class="badge">Oracles <b>Chainlink</b> XAU/USD + PoR (simulated)</span>
+    </div>
+  </header>
+
+  <!-- stat tiles -->
+  <div class="tiles">
+    <div class="card tile">
+      <div class="label">Gold price (Chainlink XAU/USD)</div>
+      <div class="value" id="t-gold">—</div>
+      <div class="sub"><span id="t-gold-delta" class="delta-up"></span> <span id="t-gold-oz"></span></div>
+    </div>
+    <div class="card tile">
+      <div class="label">TURN market price</div>
+      <div class="value" id="t-turn">—</div>
+      <div class="sub">peg deviation <b id="t-dev">0.0</b> bps</div>
+    </div>
+    <div class="card tile">
+      <div class="label">TURN supply</div>
+      <div class="value" id="t-supply">—</div>
+      <div class="sub" id="t-supply-usd"></div>
+    </div>
+    <div class="card tile">
+      <div class="label">Attested reserves (Proof of Reserve)</div>
+      <div class="value" id="t-reserve">—</div>
+      <div class="sub">collateral ratio <b id="t-cr">—</b></div>
+      <div class="meter"><div id="t-meter"></div></div>
+    </div>
+  </div>
+
+  <!-- chart + desk -->
+  <div class="grid-main">
+    <div class="card">
+      <h2>What $100 became — five years, three ways to hold it</h2>
+      <div class="subtitle">Jul 2021 → Jun 2026, indexed. TURN tracks gold: no crypto-style crashes, no fiat-style melt. Simulated series for illustration.</div>
+      <div class="legend" id="legend"></div>
+      <div class="chart-box" id="chart-box">
+        <svg id="chart" viewBox="0 0 720 320" role="img" aria-label="Line chart comparing the value of $100 held in TURN, US dollar cash, and Bitcoin over five years"></svg>
+        <div class="tooltip" id="tooltip"></div>
+      </div>
+      <details class="table-view">
+        <summary>View as table</summary>
+        <div class="table-scroll"><table id="data-table"></table></div>
+      </details>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:12px">
+        <h2>Mint / redeem desk</h2>
+        <div class="subtitle">Executes at the live oracle round, 20 bps fee — the arbitrage loop that holds the peg.</div>
+        <div class="tabs">
+          <button id="tab-mint" class="active">Mint</button>
+          <button id="tab-redeem">Redeem</button>
+        </div>
+        <div class="field">
+          <label id="amount-label" for="amount">USD to convert</label>
+          <input id="amount" type="number" min="0" step="any" value="1000">
+        </div>
+        <div class="quote" id="quote">—</div>
+        <button class="exec" id="exec">Mint TURN</button>
+        <div class="balances">
+          <span>USD <b id="b-usd">—</b></span>
+          <span>TURN <b id="b-turn">—</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="display:flex;align-items:center;justify-content:space-between">Oracle &amp; reserve status <span class="pill good" id="status-pill">✓ Fully collateralized</span></h2>
+        <div class="oracle-row"><span class="k">XAU/USD round</span><span class="v" id="o-round">—</span></div>
+        <div class="oracle-row"><span class="k">Answer</span><span class="v" id="o-answer">—</span></div>
+        <div class="oracle-row"><span class="k">Heartbeat</span><span class="v" id="o-beat">3 s · fresh</span></div>
+        <div class="oracle-row"><span class="k">PoR attested</span><span class="v" id="o-por">—</span></div>
+        <div class="oracle-row"><span class="k">PoR last update</span><span class="v" id="o-por-age">2 h ago · fresh</span></div>
+        <button class="breaker" id="breaker">Simulate custodian feed outage</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- venue -->
+  <div class="grid-venue">
+    <div class="card">
+      <h2 style="display:flex;align-items:center;justify-content:space-between">TURN.X venue — tUSTB / TURN <span class="badge">24/7 · sealed batch auction · 5 s</span></h2>
+      <div class="subtitle">Model tokenized 3-month T-bill fund. Auctions clear inside the Chainlink NAV ± 50 bps band; if market makers stop bidding, the guarantee fund's LLF bid at NAV − 25 bps is the floor — exit is a priced guarantee, not best effort.</div>
+      <div class="quote-row">
+        <div class="qbox"><div class="ql">CHAINLINK NAV</div><div class="qv" id="v-nav">—</div><div class="qd">SmartData feed · accrues 3.35% APY</div></div>
+        <div class="qbox"><div class="ql">BEST BID</div><div class="qv" id="v-bid">—</div><div class="qd" id="v-bid-src">3 MMs quoting</div></div>
+        <div class="qbox"><div class="ql">BEST ASK</div><div class="qv" id="v-ask">—</div><div class="qd" id="v-spread">—</div></div>
+      </div>
+      <ul class="tape" id="tape"></ul>
+      <div class="sell-row">
+        <button class="exec" id="v-sell">Sell 1,000 tUSTB now — Sunday-night exit</button>
+        <button class="breaker" id="v-stress" style="margin-top:0;width:auto;padding:8px 12px">Pull MM quotes (weekend stress)</button>
+      </div>
+      <div class="balances"><span>Your tUSTB <b id="v-bal">10,000.00</b></span><span>Last fill <b id="v-last">—</b></span></div>
+    </div>
+
+    <div class="card">
+      <h2>Venue economics</h2>
+      <div class="subtitle">Recurring bps on flow — 60% to guarantee-fund stakers, 40% to treasury.</div>
+      <div class="vstat"><span class="k">Session filled volume (incl. LLF)</span><span class="v" id="e-vol">$0</span></div>
+      <div class="vstat"><span class="k">Venue fees (2.0 bps taker)</span><span class="v" id="e-fees">$0.00</span></div>
+      <div class="vstat"><span class="k">Run-rate (annualized, sim-adjusted)</span><span class="v" id="e-run">—</span></div>
+      <div class="vstat"><span class="k">Guarantee fund TVL</span><span class="v" id="e-fund">—</span></div>
+      <div class="vstat"><span class="k">Staker fee APY</span><span class="v" id="e-apy">—</span></div>
+      <div class="vstat"><span class="k">LLF inventory (warehoused)</span><span class="v" id="e-inv">0 tUSTB</span></div>
+      <div style="margin-top:8px">
+        <div style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between"><span>LLF window utilization</span><span id="e-util-pct">0%</span></div>
+        <div class="meter"><div id="e-util"></div></div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">cap 20% of fund per window · haircut widens at 60% · suspends at 85%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- vault + log -->
+  <div class="grid-bottom">
+    <div class="card">
+      <h2>Vault-receipt ledger (tokenized RWA)</h2>
+      <div class="subtitle">Each row is an on-chain NFT twin of a serialized 999.9 kilobar; DKB-POOL is the custodian's fractional-allocation account (rolls into a numbered kilobar at 1 kg). Supply × 0.0001 g can never exceed the sum of this column — enforced at mint, not by policy.</div>
+      <div class="table-scroll" style="max-height:230px">
+        <table id="vault-table">
+          <thead><tr><th>Bar serial</th><th>Refiner</th><th>Vault</th><th>Custodian</th><th>Grams</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>On-chain event log</h2>
+      <div class="subtitle">Program events (simulated)</div>
+      <ul class="log" id="log"></ul>
+    </div>
+  </div>
+
+  <footer>Simulator only — no real chain, oracle, or gold. Modeled on Bhutan's TER (Solana, vaulted-gold backing, Dec 2025) with Chainlink Data Feeds + Proof of Reserve as the supply gate. See docs/TURN_WHITEPAPER.md.</footer>
+</div>
+
+<script type="module" src="./validate_palette.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt$ = (n, d=2) => n.toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+const fmtI = n => Math.round(n).toLocaleString("en-US");
+
+/* ---------------- deterministic PRNG ---------------- */
+function mulberry32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------------- protocol state ---------------- */
+const TPG = 10000;              // TURN per gram — peg: 1 TURN = 0.0001 g Au
+const S = {
+  goldPerGram: 135.20,          // USD per gram (≈ $4,205/oz)
+  round: 4102556,
+  supply: 980,                  // grams of backing; TURN supply = grams × TPG (pilot: 9.8M TURN)
+  wallet: { usd: 25000, turn: 0 }, // wallet.turn held internally in grams
+  mode: "mint",
+  breaker: false,
+  openPrice: 135.20,
+  // Phase 0 pilot: one kilobar + the custodian's fractional-allocation pool.
+  // Mints allocate into the pool (last row); it rolls into a numbered kilobar at 1 kg.
+  bars: [
+    { serial: "VAL-K-0001", refiner: "Valcambi", vault: "Thimphu Vault A", cust: "DK Bank", g: 1000.0 },
+    { serial: "DKB-POOL",   refiner: "(pooled)", vault: "Thimphu Vault A", cust: "DK Bank", g: 0.0 },
+  ],
+};
+const reserves = () => S.bars.reduce((a,b)=>a+b.g,0);
+const OZ = 31.1035;
+
+/* ---------------- event log ---------------- */
+function log(kind, text){
+  const li = document.createElement("li");
+  const t = new Date().toLocaleTimeString("en-US", {hour12:false});
+  li.innerHTML = `<span class="time">${t}</span><span class="chip ${kind}">${kind.toUpperCase()}</span><span>${text}</span>`;
+  $("log").prepend(li);
+  while ($("log").children.length > 40) $("log").lastChild.remove();
+}
+
+/* ---------------- vault table ---------------- */
+function renderVault(){
+  $("vault-table").querySelector("tbody").innerHTML = S.bars.map(b =>
+    `<tr><td>${b.serial}</td><td>${b.refiner}</td><td>${b.vault}</td><td>${b.cust}</td><td>${fmt$(b.g,1)}</td></tr>`).join("");
+}
+
+/* ---------------- tiles / oracle / desk ---------------- */
+const feedNoise = mulberry32(7);
+function tick(){
+  S.round++;
+  const drift = (feedNoise() - 0.5) * 0.0008;           // ±4 bps per round
+  S.goldPerGram *= (1 + drift);
+  render();
+  venueTick();
+}
+function render(){
+  const g = S.goldPerGram, res = reserves();
+  const mkt = g * (1 + (feedNoise()-0.5)*0.0006);       // venue price hugs the peg
+  const devBps = (mkt/g - 1) * 10000;
+  const chg = (g/S.openPrice - 1) * 100;
+
+  $("t-gold").textContent = "$" + fmt$(g) + " / g";
+  $("t-gold-delta").textContent = (chg>=0?"▲ +":"▼ ") + fmt$(chg,2) + "% today";
+  $("t-gold-delta").className = chg>=0 ? "delta-up" : "delta-down";
+  $("t-gold-oz").textContent = "· $" + fmtI(g*OZ) + " / oz";
+  $("t-turn").textContent = "$" + (mkt / TPG).toFixed(6);
+  $("t-dev").textContent = (devBps>=0?"+":"") + fmt$(devBps,1);
+  $("t-supply").textContent = fmtI(S.supply * TPG) + " TURN";
+  $("t-supply-usd").textContent = "= " + fmt$(S.supply/1000,2) + " kg gold · $" + fmtI(S.supply*g) + " notional";
+  $("t-reserve").textContent = fmt$(res/1000,2) + " kg";
+  const cr = res / S.supply * 100;
+  $("t-cr").textContent = fmt$(cr,1) + "%";
+  $("t-meter").style.width = Math.min(cr, 110) / 110 * 100 + "%";
+
+  $("o-round").textContent = "#" + fmtI(S.round);
+  $("o-answer").textContent = "$" + fmtI(g*OZ) + " / oz XAU";
+  $("o-por").textContent = fmt$(res/1000,2) + " kg";
+
+  const pill = $("status-pill");
+  if (S.breaker) { pill.className = "pill critical"; pill.textContent = "⛔ Redeem-only mode"; }
+  else { pill.className = "pill good"; pill.textContent = "✓ Fully collateralized"; }
+  $("o-por-age").textContent = S.breaker ? "26 h ago · STALE" : "2 h ago · fresh";
+  $("o-beat").textContent = "3 s · fresh";
+
+  quote();
+}
+
+function quote(){
+  const amt = parseFloat($("amount").value) || 0;
+  const g = S.goldPerGram, fee = 0.002;
+  if (S.mode === "mint") {
+    const out = amt / g * (1 - fee);   // grams
+    $("quote").innerHTML = `You receive <b>${fmtI(out * TPG)} TURN</b> (${fmt$(out,2)} g gold) at oracle round #${fmtI(S.round)} · fee 20 bps`;
+    $("exec").textContent = "Mint TURN";
+    $("exec").disabled = S.breaker || amt <= 0 || amt > S.wallet.usd;
+  } else {
+    const out = amt / TPG * g * (1 - fee); // amt is TURN; convert to grams first
+    $("quote").innerHTML = `You receive <b>$${fmt$(out)}</b> · TURN burned at oracle round #${fmtI(S.round)} · fee 20 bps`;
+    $("exec").textContent = "Redeem TURN";
+    $("exec").disabled = amt <= 0 || amt > S.wallet.turn * TPG + 1e-6;
+  }
+  $("b-usd").textContent = "$" + fmt$(S.wallet.usd);
+  $("b-turn").textContent = fmt$(S.wallet.turn * TPG, 2);
+}
+
+function execute(){
+  const amt = parseFloat($("amount").value) || 0;
+  const g = S.goldPerGram, fee = 0.002;
+  if (S.mode === "mint") {
+    const out = amt / g * (1 - fee);   // grams
+    // collateralization invariant: custodian allocates metal before mint clears
+    S.bars[S.bars.length-1].g += out * 1.02;
+    S.supply += out; S.wallet.usd -= amt; S.wallet.turn += out;
+    log("mint", `${fmtI(out * TPG)} TURN minted (${fmt$(out,2)} g) for $${fmt$(amt)} @ $${fmt$(g)}/g (round #${fmtI(S.round)}) — PoR headroom OK`);
+  } else {
+    const grams = amt / TPG;           // amt is TURN
+    const out = grams * g * (1 - fee);
+    S.supply -= grams; S.wallet.turn -= grams; S.wallet.usd += out;
+    // release metal across bars, newest first — reserves must fall by exactly the grams burned
+    let remaining = grams;
+    for (let i = S.bars.length - 1; i >= 0 && remaining > 1e-12; i--) {
+      const take = Math.min(S.bars[i].g, remaining);
+      S.bars[i].g -= take; remaining -= take;
+    }
+    log("redeem", `${fmtI(amt)} TURN burned (${fmt$(grams,4)} g) → $${fmt$(out)} @ $${fmt$(g)}/g (round #${fmtI(S.round)})`);
+  }
+  renderVault(); render();
+}
+
+$("tab-mint").onclick = () => { S.mode="mint"; $("tab-mint").classList.add("active"); $("tab-redeem").classList.remove("active"); $("amount-label").textContent="USD to convert"; $("amount").value=1000; quote(); };
+$("tab-redeem").onclick = () => { S.mode="redeem"; $("tab-redeem").classList.add("active"); $("tab-mint").classList.remove("active"); $("amount-label").textContent="TURN to redeem"; $("amount").value=50000; quote(); };
+$("amount").oninput = quote;
+$("exec").onclick = execute;
+$("breaker").onclick = () => {
+  S.breaker = !S.breaker;
+  $("breaker").textContent = S.breaker ? "Restore custodian feed" : "Simulate custodian feed outage";
+  log("alert", S.breaker
+    ? "PoR feed stale >24h — program entered REDEEM-ONLY mode (minting blocked, exits stay open)"
+    : "PoR feed restored — minting re-enabled");
+  render();
+};
+
+/* ---------------- TURN.X venue: tUSTB / TURN market ---------------- */
+const vRnd = mulberry32(99);
+const V = {
+  nav: 1.0842,            // tUSTB NAV in USD, accrues ~3.35%/yr
+  stress: false,
+  bid: 0, ask: 0, bidDepth: 0,
+  volume: 0, fees: 0,     // session, USD
+  fundTurn: 370,          // staked TURN in gram-equivalents (≈$50k ≈ 3.7M TURN) — pilot cover-2 floor, TURNX_VENUE.md §4
+  fundInv: 0,             // warehoused tUSTB from LLF fills
+  ustb: 10000,            // user's tUSTB balance
+  t0: Date.now(),
+};
+const LLF_HAIRCUT = 0.0025, TAKER_FEE = 0.0002, FUND_SPLIT = 0.6;
+const SIM_COMPRESSION = 400; // each 3 s auction tick stands for a ~20-minute real window
+const fundUSD = () => V.fundTurn * S.goldPerGram + V.fundInv * V.nav;
+// grams → compact TURN count for display (1 g = 10,000 TURN)
+const fmtT = grams => { const t = grams * TPG;
+  return t >= 1e9 ? fmt$(t/1e9,2) + "B TURN" : t >= 1e6 ? fmt$(t/1e6,1) + "M TURN" : fmtI(t) + " TURN"; };
+
+function tapeRow(text){
+  const li = document.createElement("li");
+  li.innerHTML = text;
+  $("tape").prepend(li);
+  while ($("tape").children.length > 6) $("tape").lastChild.remove();
+}
+
+function venueTick(accrue = true){
+  if (accrue) V.nav *= 1 + 0.0335 * 3 / (365 * 86400); // NAV accrual only on real 3s ticks
+  if (!V.stress) {
+    // three MMs quote around NAV at 4–9 bps half-spreads
+    const halves = [0,1,2].map(() => 0.0004 + vRnd() * 0.0005);
+    V.bid = V.nav * (1 - Math.min(...halves));
+    V.ask = V.nav * (1 + Math.min(...halves));
+    V.bidDepth = 10 + vRnd() * 50;                   // $k — pilot-scale MM depth
+    // sealed batch auction clears inside the band (pilot-scale windows)
+    const size = 100 + vRnd() * 1400;
+    const px = V.nav * (1 + (vRnd() - 0.5) * 0.0006);
+    V.volume += size; V.fees += size * TAKER_FEE;
+    V.fundTurn += size * TAKER_FEE * FUND_SPLIT / S.goldPerGram;
+    tapeRow(`<span>${new Date().toLocaleTimeString("en-US",{hour12:false})} auction</span><span>$${px.toFixed(4)}</span><span>$${fmtI(size)}</span>`);
+  } else {
+    V.bid = V.nav * (1 - LLF_HAIRCUT);               // guarantee-fund floor bid
+    V.ask = 0; V.bidDepth = 0.2 * fundUSD() / 1e3;   // $k — the LLF window
+  }
+  renderVenue();
+}
+
+function renderVenue(){
+  $("v-nav").textContent = "$" + V.nav.toFixed(4);
+  $("v-bid").textContent = "$" + V.bid.toFixed(4);
+  $("v-bid-src").textContent = V.stress ? "LLF floor (NAV − 25 bps)" : "3 MMs quoting · $" + fmtI(V.bidDepth) + "k depth";
+  $("v-ask").textContent = V.stress ? "—" : "$" + V.ask.toFixed(4);
+  $("v-spread").textContent = V.stress ? "MMs withdrawn" : "spread " + fmt$((V.ask - V.bid) / V.nav * 10000, 1) + " bps";
+  $("e-vol").textContent = "$" + fmtI(V.volume);
+  $("e-fees").textContent = "$" + fmt$(V.fees);
+  const elapsed = (Date.now() - V.t0) / 1000;
+  const run = elapsed > 9 ? V.fees / elapsed * 31536000 / SIM_COMPRESSION : 0;
+  $("e-run").textContent = run ? "$" + fmtI(run) + " / yr" : "warming up…";
+  const fUSD = fundUSD();
+  $("e-fund").textContent = (fUSD >= 1e6 ? "$" + fmt$(fUSD/1e6,2) + "M" : "$" + fmtI(fUSD)) + " · " + fmtT(V.fundTurn);
+  $("e-apy").textContent = run ? fmt$(run * FUND_SPLIT / fundUSD() * 100, 2) + "%" : "—";
+  $("e-inv").textContent = fmtI(V.fundInv) + " tUSTB";
+  const util = V.fundInv * V.nav / (0.2 * fundUSD()) * 100;
+  $("e-util-pct").textContent = (util > 0 && util < 0.1 ? util.toFixed(3) : fmt$(util,1)) + "%";
+  $("e-util").style.width = Math.min(util,100) + "%";
+  $("v-bal").textContent = fmt$(V.ustb);
+  $("v-sell").disabled = V.ustb < 1000;
+}
+
+$("v-sell").onclick = () => {
+  const qty = 1000, px = V.bid, gross = qty * px;
+  const fee = V.stress ? 0 : gross * TAKER_FEE, net = gross - fee; // LLF charges the haircut, not the taker fee
+
+  V.ustb -= qty; V.volume += gross; V.fees += fee;
+  S.wallet.turn += net / S.goldPerGram;              // settles in TURN, 24/7
+  if (V.stress) {
+    V.fundTurn -= gross / S.goldPerGram;             // fund pays, warehouses inventory
+    V.fundInv += qty;
+    log("llf", `LLF filled 1,000 tUSTB @ $${px.toFixed(4)} (NAV − 25 bps) — warehoused to next primary window, fund earns the haircut`);
+    tapeRow(`<span>${new Date().toLocaleTimeString("en-US",{hour12:false})} <b>LLF</b></span><span>$${px.toFixed(4)}</span><span>$${fmtI(gross)}</span>`);
+  } else {
+    V.fundTurn += fee * FUND_SPLIT / S.goldPerGram;
+    log("fill", `Sold 1,000 tUSTB @ $${px.toFixed(4)} (best bid, ${fmt$((V.nav-px)/V.nav*10000,1)} bps under NAV) → ${fmtI(net/S.goldPerGram*TPG)} TURN settled atomically`);
+  }
+  $("v-last").textContent = "$" + px.toFixed(4) + " × 1,000";
+  renderVenue(); render();
+};
+
+$("v-stress").onclick = () => {
+  V.stress = !V.stress;
+  $("v-stress").textContent = V.stress ? "Restore MM quotes" : "Pull MM quotes (weekend stress)";
+  log("alert", V.stress
+    ? "All MMs withdrew quotes — LLF floor bid at NAV − 25 bps is now the market (guarantee active)"
+    : "MMs restored — auctions resume inside the NAV band");
+  if (V.stress) tapeRow(`<span>— no MM quotes · LLF bid standing —</span><span></span><span></span>`);
+  venueTick(false);
+};
+
+/* ---------------- 5-year comparison chart ---------------- */
+// 60 monthly points, Jul 2021 → Jun 2026, each series = value of $100.
+const rnd = mulberry32(42);
+const MONTHS = [];
+{ const d = new Date(2021, 6, 1); for (let i=0;i<60;i++){ MONTHS.push(d.toLocaleString("en-US",{month:"short",year:"numeric"})); d.setMonth(d.getMonth()+1);} }
+
+// TURN follows gold: ~flat 2021-23, strong 2024-26 run to ~2.3x, mild noise.
+const turnSeries = (()=>{ const v=[100]; const seg=i=> i<18? 0.003 : i<30? 0.010 : 0.022;
+  for(let i=1;i<60;i++) v.push(v[i-1]*(1+seg(i)+(rnd()-0.5)*0.016)); return v; })();
+// USD cash: purchasing power, ~4%/yr decay.
+const usdSeries = (()=>{ const v=[100]; for(let i=1;i<60;i++) v.push(v[i-1]*(1-0.0034-(rnd()-0.5)*0.0008)); return v; })();
+// BTC: $34k → 69k → 16k crash → halving run → ~100k+, violent path.
+const btcSeries = (()=>{ const anchor=[[0,100],[4,203],[12,55],[17,47],[29,125],[33,215],[41,180],[50,300],[55,265],[59,310]];
+  const v=[]; for(let i=0;i<60;i++){ let k=0; while(k<anchor.length-1 && anchor[k+1][0]<i+1) k++;
+    const [x0,y0]=anchor[k],[x1,y1]=anchor[Math.min(k+1,anchor.length-1)];
+    const t=x1===x0?0:(i-x0)/(x1-x0);
+    v.push((y0+(y1-y0)*t)*(1+(rnd()-0.5)*0.10)); }
+  for(const [x,y] of anchor) v[x]=y;
+  return v; })();
+
+const SERIES = [
+  { name: "TURN (gold peg)", css: "--series-1", data: turnSeries },
+  { name: "US dollar cash",  css: "--series-2", data: usdSeries },
+  { name: "Bitcoin",         css: "--series-3", data: btcSeries },
+];
+
+const W=720, H=320, ML=46, MR=112, MT=14, MB=30;
+const yMax=350, X=i=>ML+(W-ML-MR)*i/59, Y=v=>MT+(H-MT-MB)*(1-v/yMax);
+const NS="http://www.w3.org/2000/svg";
+function el(tag, attrs, style){ const e=document.createElementNS(NS,tag);
+  for(const k in attrs) e.setAttribute(k,attrs[k]); if(style) e.setAttribute("style",style); return e; }
+
+function drawChart(){
+  const svg=$("chart"); svg.innerHTML="";
+  // gridlines + y ticks (clean numbers), hairline solid, recessive
+  for(const v of [0,100,200,300]){
+    svg.appendChild(el("line",{x1:ML,x2:W-MR,y1:Y(v),y2:Y(v)},"stroke:var(--grid);stroke-width:1"));
+    const t=el("text",{x:ML-8,y:Y(v)+4,"text-anchor":"end"},"fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums");
+    t.textContent="$"+v; svg.appendChild(t);
+  }
+  // baseline
+  svg.appendChild(el("line",{x1:ML,x2:W-MR,y1:Y(0),y2:Y(0)},"stroke:var(--baseline);stroke-width:1"));
+  // x ticks: each January
+  MONTHS.forEach((m,i)=>{ if(m.startsWith("Jan")){
+    const t=el("text",{x:X(i),y:H-10,"text-anchor":"middle"},"fill:var(--muted);font-size:11px");
+    t.textContent=m.slice(4); svg.appendChild(t);
+    svg.appendChild(el("line",{x1:X(i),x2:X(i),y1:Y(0),y2:Y(0)+4},"stroke:var(--baseline);stroke-width:1"));
+  }});
+  // series lines: 2px round; end marker r4 with 2px surface ring; end label chip+text in ink
+  const endLabels=[];
+  SERIES.forEach(s=>{
+    const d=s.data.map((v,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1)).join(" ");
+    svg.appendChild(el("path",{d,fill:"none"},`stroke:var(${s.css});stroke-width:2;stroke-linejoin:round;stroke-linecap:round`));
+    endLabels.push({y:Y(s.data[59]), v:s.data[59], s});
+  });
+  // collision-resolve end labels (min 18px apart), then draw markers + labels
+  endLabels.sort((a,b)=>a.y-b.y);
+  for(let i=1;i<endLabels.length;i++) if(endLabels[i].y-endLabels[i-1].y<18) endLabels[i].y=endLabels[i-1].y+18;
+  endLabels.forEach(L=>{
+    const yEnd=Y(L.s.data[59]);
+    svg.appendChild(el("circle",{cx:X(59),cy:yEnd,r:6},"fill:var(--surface-1)"));
+    svg.appendChild(el("circle",{cx:X(59),cy:yEnd,r:4},`fill:var(${L.s.css})`));
+    svg.appendChild(el("rect",{x:X(59)+10,y:L.y-5,width:8,height:8,rx:2},`fill:var(${L.s.css})`));
+    const t=el("text",{x:X(59)+22,y:L.y+4},"fill:var(--text-primary);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums");
+    t.textContent="$"+Math.round(L.v); svg.appendChild(t);
+  });
+  // hover layer: crosshair + ringed dots + tooltip
+  const cross=el("line",{x1:0,x2:0,y1:MT,y2:Y(0),visibility:"hidden"},"stroke:var(--baseline);stroke-width:1");
+  svg.appendChild(cross);
+  const dots=SERIES.map(s=>{ const g=el("g",{visibility:"hidden"});
+    g.appendChild(el("circle",{r:6},"fill:var(--surface-1)"));
+    g.appendChild(el("circle",{r:4},`fill:var(${s.css})`)); return g; });
+  dots.forEach(d=>svg.appendChild(d));
+  const hit=el("rect",{x:ML,y:MT,width:W-ML-MR,height:H-MT-MB,fill:"transparent"});
+  svg.appendChild(hit);
+  const tip=$("tooltip"), box=$("chart-box");
+  function move(ev){
+    const r=svg.getBoundingClientRect(), sx=W/r.width;
+    const i=Math.max(0,Math.min(59,Math.round((ev.clientX-r.left)*sx-ML)/((W-ML-MR)/59)));
+    const idx=Math.round(i);
+    cross.setAttribute("x1",X(idx)); cross.setAttribute("x2",X(idx)); cross.setAttribute("visibility","visible");
+    dots.forEach((d,k)=>{ d.setAttribute("transform",`translate(${X(idx)},${Y(SERIES[k].data[idx])})`); d.setAttribute("visibility","visible"); });
+    tip.style.display="block";
+    tip.innerHTML=`<div class="t-head">${MONTHS[idx]}</div>`+SERIES.map(s=>
+      `<div class="t-row"><span class="swatch" style="background:var(${s.css})"></span>${s.name}<b>$${Math.round(s.data[idx])}</b></div>`).join("");
+    const bx=box.getBoundingClientRect();
+    let left=(X(idx)/sx)+(r.left-bx.left)+14;
+    if(left+170>bx.width) left-=194;
+    tip.style.left=left+"px";
+    const maxTop=bx.height-tip.offsetHeight-6; // never let the tooltip escape the card's bottom edge
+    tip.style.top=Math.max(0,Math.min((ev.clientY-bx.top)-40,maxTop))+"px";
+  }
+  hit.addEventListener("mousemove",move);
+  hit.addEventListener("mouseleave",()=>{ tip.style.display="none"; cross.setAttribute("visibility","hidden"); dots.forEach(d=>d.setAttribute("visibility","hidden")); });
+}
+
+function renderLegend(){
+  $("legend").innerHTML=SERIES.map(s=>
+    `<span class="item"><span class="swatch" style="background:var(${s.css})"></span>${s.name}</span>`).join("");
+}
+function renderTable(){
+  $("data-table").innerHTML="<thead><tr><th>Month</th>"+SERIES.map(s=>`<th>${s.name}</th>`).join("")+"</tr></thead><tbody>"+
+    MONTHS.map((m,i)=>`<tr><td>${m}</td>${SERIES.map(s=>`<td>$${s.data[i].toFixed(2)}</td>`).join("")}</tr>`).join("")+"</tbody>";
+}
+
+/* ---------------- boot ---------------- */
+// keep the palette validator's data-mode in sync with the rendered scheme
+const mq=matchMedia("(prefers-color-scheme: dark)");
+function syncScheme(){
+  document.body.dataset.mode = mq.matches ? "dark" : "light";
+  document.body.dataset.palette = mq.matches ? "#3987e5,#199e70,#c98500" : "#2a78d6,#1baf7a,#eda100";
+}
+syncScheme();
+mq.addEventListener("change", syncScheme); // stay in sync if the OS theme flips mid-session
+
+renderLegend(); drawChart(); renderTable(); renderVault();
+log("mint", "Genesis pilot: " + fmtT(S.supply) + " outstanding (980 g backing) against 1,000 g — one kilobar — attested (CR 102.0%)");
+log("fill", "TURN.X live: tUSTB/TURN sandbox market open — guarantee fund staked at pilot cover-2 floor (~$50k)");
+render();
+venueTick(false);
+setInterval(tick, 3000);
+
+// exposed for web/selftest.js (?selftest=1) — not part of the product surface
+window.__sim = { S, V, reserves, fundUSD, renderVenue, renderVault, render, log, TPG };
+</script>
+<script src="./selftest.js"></script>
+</body>
+</html>

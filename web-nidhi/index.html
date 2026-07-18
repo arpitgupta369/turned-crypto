@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIDHI — institutional gold reserve token · console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23eda100'/%3E%3Ctext x='16' y='22' font-size='15' text-anchor='middle' font-family='sans-serif' font-weight='700' fill='%233d2a00'%3EN%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b;
+    --text-secondary: #52514e; --muted: #898781; --grid: #e1e0d9;
+    --baseline: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #1baf7a;
+    --meter-track: #cde2fb; --meter-fill: #2a78d6;
+    --status-good: #0ca30c; --status-good-text: #006300; --status-critical: #d03b3b;
+    --gold: #eda100; --chip-bg: rgba(11,11,11,0.05);
+    --mono: ui-monospace, "Cascadia Code", "Consolas", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff;
+      --text-secondary: #c3c2b7; --muted: #898781; --grid: #2c2c2a;
+      --baseline: #383835; --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #199e70;
+      --meter-track: #104281; --meter-fill: #3987e5;
+      --status-good: #0ca30c; --status-good-text: #0ca30c; --status-critical: #d03b3b;
+      --gold: #c98500; --chip-bg: rgba(255,255,255,0.07);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page); color: var(--text-primary);
+    padding: 20px; font-size: 14px; line-height: 1.45;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .coin {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, #ffd968, #eda100 58%, #a86e00);
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #3d2a00; font-weight: 800; font-size: 15px;
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,.35);
+  }
+  h1 { font-size: 19px; font-weight: 700; }
+  h1 span { color: var(--text-secondary); font-weight: 500; }
+  .badges { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .badge {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    background: var(--chip-bg); color: var(--text-secondary); border: 1px solid var(--border);
+  }
+  .badge b { color: var(--text-primary); font-weight: 600; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 15px; font-weight: 650; }
+  .card .subtitle { font-size: 12.5px; color: var(--text-secondary); margin: 2px 0 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .grid-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 900px) { .grid-main { grid-template-columns: 1fr; } }
+  .grid-bottom { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .grid-bottom { grid-template-columns: 1fr; } }
+  .tile .label { font-size: 12px; color: var(--text-secondary); }
+  .tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .delta-up { color: var(--status-good-text); font-size: 12px; font-weight: 600; }
+  .delta-down { color: var(--status-critical); font-size: 12px; font-weight: 600; }
+  .meter { height: 8px; border-radius: 4px; background: var(--meter-track); margin-top: 8px; overflow: hidden; }
+  .meter > div { height: 100%; border-radius: 4px; background: var(--meter-fill); width: 0%; transition: width .4s; }
+
+  /* audit trail */
+  .trail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .verify-btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--series-1); color: #fff; font-size: 12.5px; font-weight: 650; cursor: pointer;
+  }
+  .verify-btn:disabled { opacity: .5; cursor: wait; }
+  .verdict { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+  .verdict.good { background: color-mix(in srgb, var(--status-good) 14%, transparent); color: var(--status-good-text); }
+  .verdict.bad { background: color-mix(in srgb, var(--status-critical) 14%, transparent); color: var(--status-critical); }
+  .table-scroll { max-height: 300px; overflow: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: right; padding: 5px 9px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) { text-align: left; }
+  th { position: sticky; top: 0; background: var(--surface-1); color: var(--text-secondary); font-weight: 600; }
+  td.hash { font-family: var(--mono); font-size: 11px; color: var(--text-secondary); }
+  tr.attest td:nth-child(3) { color: var(--series-2); }
+  .headhash { font-family: var(--mono); font-size: 11px; word-break: break-all; color: var(--text-secondary); margin-top: 8px; }
+  .headhash b { color: var(--text-primary); }
+
+  /* desk */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button {
+    flex: 1; padding: 7px 0; border-radius: 8px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .tabs button.active { background: var(--chip-bg); color: var(--text-primary); }
+  .field label { font-size: 12px; color: var(--text-secondary); display: block; margin-bottom: 4px; }
+  .field input {
+    width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--page); color: var(--text-primary); font-size: 15px;
+  }
+  .quote { font-size: 12.5px; color: var(--text-secondary); margin: 10px 0; }
+  .quote b { color: var(--text-primary); }
+  .exec {
+    width: 100%; padding: 10px 0; border: none; border-radius: 8px;
+    background: var(--series-1); color: #fff; font-size: 14px; font-weight: 650; cursor: pointer;
+  }
+  .exec:disabled { opacity: .45; cursor: not-allowed; }
+  .balances { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .balances b { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .oracle-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+  .oracle-row:last-of-type { border-bottom: none; }
+  .oracle-row .k { color: var(--text-secondary); }
+  .oracle-row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px; }
+  .pill.good { background: color-mix(in srgb, var(--status-good) 14%, transparent); color: var(--status-good-text); }
+  .pill.critical { background: color-mix(in srgb, var(--status-critical) 14%, transparent); color: var(--status-critical); }
+  .breaker {
+    margin-top: 12px; width: 100%; padding: 8px 0; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 600;
+  }
+  .quote-row { display: flex; gap: 10px; margin: 10px 0; }
+  .qbox { flex: 1; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .qbox .ql { font-size: 11px; color: var(--muted); letter-spacing: .05em; }
+  .qbox .qv { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .qbox .qd { font-size: 11px; color: var(--text-secondary); }
+  .sell-row { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+  .sell-row .exec { flex: 1; }
+  @media (max-width: 520px) { .quote-row { flex-direction: column; } }
+  .log { list-style: none; max-height: 240px; overflow: auto; }
+  .log li { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--grid); font-size: 12.5px; }
+  .log .time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .log .chip { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--text-secondary); white-space: nowrap; }
+  .log .chip.mint { color: var(--status-good-text); }
+  .log .chip.redeem { color: var(--series-1); }
+  .log .chip.alert { color: var(--status-critical); }
+  .log .chip.fill { color: var(--series-2); }
+  footer { margin-top: 16px; font-size: 12px; color: var(--muted); }
+  footer a { color: var(--series-1); }
+</style>
+</head>
+<body data-palette="#2a78d6,#1baf7a" data-mode="light">
+<div class="wrap">
+
+  <header>
+    <div class="coin">N</div>
+    <h1>NIDHI <span>— निधि · institutional gold reserve token</span></h1>
+    <div class="badges">
+      <span class="badge">Peg <b>1 NIDHI = 1 g Au 999.9</b></span>
+      <span class="badge">= <b>10,000 TURN</b></span>
+      <span class="badge">Chain <b>Solana</b> · Oracles <b>Chainlink</b> (simulated)</span>
+    </div>
+  </header>
+
+  <div class="tiles">
+    <div class="card tile">
+      <div class="label">Gold price (Chainlink XAU/USD)</div>
+      <div class="value" id="t-gold">—</div>
+      <div class="sub"><span id="t-gold-delta" class="delta-up"></span> <span id="t-gold-oz"></span></div>
+    </div>
+    <div class="card tile">
+      <div class="label">NIDHI price</div>
+      <div class="value" id="t-nidhi">—</div>
+      <div class="sub">peg deviation <b id="t-dev">0.0</b> bps · = 10,000 TURN</div>
+    </div>
+    <div class="card tile">
+      <div class="label">NIDHI supply</div>
+      <div class="value" id="t-supply">—</div>
+      <div class="sub" id="t-supply-usd"></div>
+    </div>
+    <div class="card tile">
+      <div class="label">Attested reserves (Proof of Reserve)</div>
+      <div class="value" id="t-reserve">—</div>
+      <div class="sub">collateral ratio <b id="t-cr">—</b></div>
+      <div class="meter"><div id="t-meter"></div></div>
+    </div>
+  </div>
+
+  <div class="grid-main">
+    <div class="card">
+      <div class="trail-head">
+        <div>
+          <h2>Proof-of-Reserve audit trail — live hash verification</h2>
+          <div class="subtitle">The published NIDHI trail (<a href="../docs/NIDHI_AUDIT_TRAIL.md" style="color:var(--series-1)">NIDHI_AUDIT_TRAIL.md</a>), recomputed in your browser with SHA-256. Every entry is chained to the last; the head must match the document.</div>
+        </div>
+        <button class="verify-btn" id="verify">Verify chain</button>
+      </div>
+      <span class="verdict good" id="verdict" style="display:none"></span>
+      <div class="table-scroll">
+        <table id="trail">
+          <thead><tr><th>seq</th><th>date</th><th>event</th><th>reserve</th><th>NIDHI</th><th>CR</th><th>entry_hash</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="headhash">head = <b id="head-hash">computing…</b></div>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:12px">
+        <h2>AP desk (institutional)</h2>
+        <div class="subtitle">Authorized-participant mint/redeem at the live oracle round. Changes apply to live supply; they enter the trail at the next attestation.</div>
+        <div class="tabs">
+          <button id="tab-mint" class="active">Mint</button>
+          <button id="tab-redeem">Redeem</button>
+        </div>
+        <div class="field">
+          <label id="amount-label" for="amount">USD to convert</label>
+          <input id="amount" type="number" min="0" step="any" value="1000000">
+        </div>
+        <div class="quote" id="quote">—</div>
+        <button class="exec" id="exec">Mint NIDHI</button>
+        <div class="balances">
+          <span>USDC <b id="b-usd">—</b></span>
+          <span>NIDHI <b id="b-nidhi">—</b></span>
+        </div>
+      </div>
+      <div class="card">
+        <h2 style="display:flex;align-items:center;justify-content:space-between">Oracle &amp; reserve <span class="pill good" id="status-pill">✓ Fully collateralized</span></h2>
+        <div class="oracle-row"><span class="k">XAU/USD round</span><span class="v" id="o-round">—</span></div>
+        <div class="oracle-row"><span class="k">PoR attested</span><span class="v" id="o-por">—</span></div>
+        <div class="oracle-row"><span class="k">PoR last update</span><span class="v" id="o-por-age">2 h ago · fresh</span></div>
+        <button class="breaker" id="breaker">Simulate custodian feed outage</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-bottom">
+    <div class="card">
+      <h2>NIDHI / USDC on TURN.X — institutional block RFQ</h2>
+      <div class="subtitle">NIDHI is the wholesale settlement leg; it lists on the shared TURN.X venue (<a href="../docs/TURNX_VENUE.md" style="color:var(--series-1)">TURNX_VENUE.md</a>). Blocks quote around the Chainlink NAV band; the LLF floor is NAV − 25 bps.</div>
+      <div class="quote-row">
+        <div class="qbox"><div class="ql">NAV (per NIDHI)</div><div class="qv" id="v-nav">—</div><div class="qd">= gold/g</div></div>
+        <div class="qbox"><div class="ql">BEST BID</div><div class="qv" id="v-bid">—</div><div class="qd" id="v-bid-src">3 MMs quoting</div></div>
+        <div class="qbox"><div class="ql">BEST ASK</div><div class="qv" id="v-ask">—</div><div class="qd" id="v-spread">—</div></div>
+      </div>
+      <div class="sell-row">
+        <button class="exec" id="v-sell">Sell 5,000 NIDHI block — 24/7 exit</button>
+        <button class="breaker" id="v-stress" style="margin-top:0;width:auto;padding:8px 12px">Pull MM quotes (stress)</button>
+      </div>
+      <div class="balances"><span>Session block volume <b id="e-vol">$0</b></span><span>Last fill <b id="v-last">—</b></span></div>
+    </div>
+    <div class="card">
+      <h2>Vault-receipt ledger</h2>
+      <div class="subtitle">Fully allocated bars; aggregated by form. Full serials are hash-committed in the trail's <code>bars_root</code>.</div>
+      <div class="table-scroll" style="max-height:150px">
+        <table id="vault"><thead><tr><th>Custodian</th><th>Form</th><th>Bars</th><th>Grams</th></tr></thead><tbody></tbody></table>
+      </div>
+      <ul class="log" id="log" style="margin-top:10px;max-height:120px"></ul>
+    </div>
+  </div>
+
+  <footer>Simulator only — no real chain, oracle, or gold. NIDHI is the institutional sibling of TURN; both model Bhutan's TER. The audit-trail panel recomputes the real published hash chain — see <a href="../docs/NIDHI_AUDIT_TRAIL.md">NIDHI_AUDIT_TRAIL.md</a> and <a href="../docs/NIDHI_WHITEPAPER.md">NIDHI_WHITEPAPER.md</a>.</footer>
+</div>
+
+<script type="module" src="./validate_palette.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmtI = n => Math.round(n).toLocaleString("en-US");
+const fmt$ = (n, d=2) => n.toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+function mulberry32(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ---------------- canonical JSON + SHA-256 (must match the Python trail) ---------------- */
+function canon(o){
+  if (o === null) return "null";
+  if (Array.isArray(o)) return "[" + o.map(canon).join(",") + "]";
+  if (typeof o === "object") return "{" + Object.keys(o).sort().map(k => JSON.stringify(k) + ":" + canon(o[k])).join(",") + "}";
+  return JSON.stringify(o);
+}
+async function sha(str){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function barsRoot(bars){
+  const leaves = await Promise.all(bars.map(b => sha(canon(
+    {serial:b.serial, refiner:b.refiner, fineness:b.fineness, grams:b.grams, vault:b.vault, custodian:b.custodian}))));
+  leaves.sort();
+  return await sha(canon(leaves));
+}
+
+/* ---------------- the published NIDHI trail (data mirrors NIDHI_AUDIT_TRAIL.md v1.1) ---------------- */
+const bar = (serial, grams, refiner, vault, cust) =>
+  ({serial, refiner, fineness:"999.9", grams, vault, custodian:cust});
+function barsAt(seq){
+  const b = [];
+  for (let i=1;i<=80;i++) b.push(bar(`DKB-GD-${String(i).padStart(4,"0")}`, 12500, i%2===0?"Valcambi":"PAMP", "Thimphu Vault A", "DK Bank"));
+  for (let i=1;i<=20;i++) b.push(bar(`DKB-KB-${String(i).padStart(4,"0")}`, 1000, "Valcambi", "Thimphu Vault A", "DK Bank"));
+  if (seq >= 3){ const n = seq < 6 ? 8 : 4;
+    for (let i=1;i<=n;i++) b.push(bar(`AUR-GD-${String(i).padStart(4,"0")}`, 12500, i%2===0?"Valcambi":"PAMP", "Zurich Freeport", "Aurum Custody")); }
+  return b;
+}
+const AUD="Lhotse Assurance LLP (independent, ISAE 3000)";
+const M_GEN="Physical bar count + custodian records reconciliation";
+const M_MON="Custodian statement reconciliation + PoR cross-check";
+const M_EVT="Bar-set change reconciliation + PoR cross-check";
+const M_Q="Monthly reconciliation + Q2 independent examination (Big-4-grade)";
+const att = (m, uri) => ({auditor:AUD, method:m, report_uri:uri});
+const TRAIL = [
+  ["2026-05-01T09:00:00Z","GENESIS_ATTESTATION",1020000,0,att(M_GEN,"ipfs://nidhi-att/2026-05-01-genesis")],
+  ["2026-05-01T11:00:00Z","GENESIS_MINT",1020000,1000000,null],
+  ["2026-06-01T09:00:00Z","ATTESTATION",1020000,1000000,att(M_MON,"ipfs://nidhi-att/2026-06")],
+  ["2026-06-10T14:00:00Z","MINT",1120000,1098000,null],
+  ["2026-06-15T09:00:00Z","ATTESTATION",1120000,1098000,att(M_EVT,"ipfs://nidhi-att/2026-06-15-postdeposit")],
+  ["2026-07-01T09:00:00Z","ATTESTATION",1120000,1098000,att(M_Q,"ipfs://nidhi-att/2026-Q2")],
+  ["2026-07-06T14:00:00Z","REDEEM",1070000,1048000,null],
+  ["2026-07-10T09:00:00Z","ATTESTATION",1070000,1048000,att(M_EVT,"ipfs://nidhi-att/2026-07-10-postredemption")],
+];
+const PUBLISHED_HEAD = "d99789c6483ec65611f2a29c017c89137308343b8c38c54b85af092f685577d4";
+
+// compute the chain; returns [{seq,ts,event,reserve_g,supply,cr,hash,prev}], optionally tampering one entry
+async function computeChain(tamper){
+  let prev = "0".repeat(64);
+  const out = [];
+  for (let seq=0; seq<TRAIL.length; seq++){
+    let [ts, ev, rg, sup, attestation] = TRAIL[seq];
+    if (tamper && tamper.seq === seq) rg = tamper.reserve_g; // silently forge a reserve figure
+    const core = {seq, timestamp:ts, event:ev, reserve_units:rg*10000,
+                  nidhi_supply:sup, bars_root:await barsRoot(barsAt(seq)),
+                  attestation, prev_hash:prev};
+    const hash = await sha(canon(core));
+    out.push({seq, ts, event:ev, reserve_g:rg, supply:sup,
+              cr: sup ? rg/sup : Infinity, hash, prev});
+    prev = hash;
+  }
+  return out;
+}
+
+/* ---------------- live protocol state (starts at trail head) ---------------- */
+const S = {
+  goldPerGram: 135.20,
+  round: 5204120,
+  supply: 1048000,       // NIDHI (= grams claim)
+  reserve: 1070000,      // grams physical
+  wallet: { usd: 5000000, nidhi: 2000 },
+  mode: "mint", breaker: false, openPrice: 135.20,
+};
+const feedNoise = mulberry32(11);
+const OZ = 31.1035;
+
+function log(kind, text){
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="time">${new Date().toLocaleTimeString("en-US",{hour12:false})}</span><span class="chip ${kind}">${kind.toUpperCase()}</span><span>${text}</span>`;
+  $("log").prepend(li);
+  while ($("log").children.length > 30) $("log").lastChild.remove();
+}
+
+function renderVault(){
+  const rows = [
+    ["DK Bank", "good-delivery 12.5 kg", 80, 1000000],
+    ["DK Bank", "kilobar 1 kg", 20, 20000],
+    ["Aurum Custody", "good-delivery 12.5 kg", Math.max(0, Math.round((S.reserve-1020000)/12500)), Math.max(0, S.reserve-1020000)],
+  ].filter(r => r[2] > 0);
+  $("vault").querySelector("tbody").innerHTML = rows.map(r =>
+    `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${fmtI(r[2])}</td><td>${fmtI(r[3])}</td></tr>`).join("");
+}
+
+/* ---------------- venue ---------------- */
+const V = { nav: 135.20, bid: 0, ask: 0, stress: false, vol: 0 };
+const vRnd = mulberry32(23);
+function venueTick(){
+  V.nav = S.goldPerGram;
+  if (!V.stress){
+    const half = 0.0004 + vRnd()*0.0005;
+    V.bid = V.nav*(1-half); V.ask = V.nav*(1+half);
+  } else { V.bid = V.nav*0.9975; V.ask = 0; }
+  renderVenue2();
+}
+function renderVenue2(){
+  $("v-nav").textContent = "$"+fmt$(V.nav);
+  $("v-bid").textContent = "$"+fmt$(V.bid);
+  $("v-ask").textContent = V.stress ? "—" : "$"+fmt$(V.ask);
+  $("v-bid-src").textContent = V.stress ? "LLF floor (NAV − 25 bps)" : "3 MMs quoting";
+  $("v-spread").textContent = V.stress ? "MMs withdrawn" : "spread "+fmt$((V.ask-V.bid)/V.nav*10000,1)+" bps";
+  $("e-vol").textContent = "$"+fmtI(V.vol);
+}
+$("v-stress").onclick = () => {
+  V.stress = !V.stress;
+  $("v-stress").textContent = V.stress ? "Restore MM quotes" : "Pull MM quotes (stress)";
+  log("alert", V.stress ? "All MMs withdrew — LLF floor bid at NAV − 25 bps is the market" : "MMs restored — block RFQ resumes in the NAV band");
+  venueTick();
+};
+$("v-sell").onclick = () => {
+  const qty = 5000, px = V.bid, gross = qty*px;
+  V.vol += gross; S.wallet.nidhi -= qty; S.wallet.usd += gross;
+  $("v-last").textContent = "$"+fmt$(px)+" × 5,000";
+  log(V.stress ? "alert" : "fill", V.stress
+    ? `LLF filled 5,000 NIDHI block @ $${fmt$(px)} (NAV − 25 bps) — warehoused to next window`
+    : `Sold 5,000 NIDHI block @ $${fmt$(px)} → $${fmtI(gross)} settled atomically`);
+  renderVenue2(); render();
+};
+
+/* ---------------- tiles / desk ---------------- */
+function tick(){ S.round++; S.goldPerGram *= (1 + (feedNoise()-0.5)*0.0008); render(); venueTick(); }
+function render(){
+  const g = S.goldPerGram;
+  const mkt = g*(1+(feedNoise()-0.5)*0.0006);
+  const chg = (g/S.openPrice-1)*100;
+  $("t-gold").textContent = "$"+fmt$(g)+" / g";
+  $("t-gold-delta").textContent = (chg>=0?"▲ +":"▼ ")+fmt$(chg,2)+"% today";
+  $("t-gold-delta").className = chg>=0 ? "delta-up" : "delta-down";
+  $("t-gold-oz").textContent = "· $"+fmtI(g*OZ)+" / oz";
+  $("t-nidhi").textContent = "$"+fmt$(mkt);
+  $("t-dev").textContent = ((mkt/g-1)*10000>=0?"+":"")+fmt$((mkt/g-1)*10000,1);
+  $("t-supply").textContent = fmtI(S.supply)+" NIDHI";
+  $("t-supply-usd").textContent = "= "+fmt$(S.supply/1000,1)+" kg claim · $"+fmtI(S.supply*g)+" notional";
+  $("t-reserve").textContent = fmt$(S.reserve/1000,1)+" kg";
+  const cr = S.reserve/S.supply*100;
+  $("t-cr").textContent = fmt$(cr,2)+"%";
+  $("t-meter").style.width = Math.min(cr,110)/110*100+"%";
+  $("o-round").textContent = "#"+fmtI(S.round);
+  $("o-por").textContent = fmt$(S.reserve/1000,1)+" kg";
+  const pill = $("status-pill");
+  if (S.breaker){ pill.className="pill critical"; pill.textContent="⛔ Redeem-only mode"; }
+  else { pill.className="pill good"; pill.textContent="✓ Fully collateralized"; }
+  $("o-por-age").textContent = S.breaker ? "26 h ago · STALE" : "2 h ago · fresh";
+  quote();
+}
+function quote(){
+  const amt = parseFloat($("amount").value) || 0, g = S.goldPerGram, fee = 0.002;
+  if (S.mode === "mint"){
+    const out = amt/g*(1-fee); // grams = NIDHI
+    $("quote").innerHTML = `You receive <b>${fmtI(out)} NIDHI</b> (${fmt$(out/1000,3)} kg gold) at round #${fmtI(S.round)} · fee 20 bps`;
+    $("exec").textContent = "Mint NIDHI";
+    $("exec").disabled = S.breaker || amt <= 0 || amt > S.wallet.usd;
+  } else {
+    const out = amt*g*(1-fee);
+    $("quote").innerHTML = `You receive <b>$${fmtI(out)}</b> · NIDHI burned at round #${fmtI(S.round)} · fee 20 bps`;
+    $("exec").textContent = "Redeem NIDHI";
+    $("exec").disabled = amt <= 0 || amt > S.wallet.nidhi;
+  }
+  $("b-usd").textContent = "$"+fmtI(S.wallet.usd);
+  $("b-nidhi").textContent = fmtI(S.wallet.nidhi);
+}
+function execute(){
+  const amt = parseFloat($("amount").value) || 0, g = S.goldPerGram, fee = 0.002;
+  if (S.mode === "mint"){
+    const out = amt/g*(1-fee);
+    S.reserve += out*1.02; S.supply += out; S.wallet.usd -= amt; S.wallet.nidhi += out;
+    log("mint", `${fmtI(out)} NIDHI minted for $${fmtI(amt)} @ $${fmt$(g)}/g — PoR headroom OK (pending seq 8)`);
+  } else {
+    const out = amt*g*(1-fee);
+    S.reserve -= amt; S.supply -= amt; S.wallet.nidhi -= amt; S.wallet.usd += out;
+    log("redeem", `${fmtI(amt)} NIDHI burned → $${fmtI(out)} @ $${fmt$(g)}/g (pending seq 8)`);
+  }
+  renderVault(); render();
+}
+$("tab-mint").onclick = () => { S.mode="mint"; $("tab-mint").classList.add("active"); $("tab-redeem").classList.remove("active"); $("amount-label").textContent="USD to convert"; $("amount").value=1000000; quote(); };
+$("tab-redeem").onclick = () => { S.mode="redeem"; $("tab-redeem").classList.add("active"); $("tab-mint").classList.remove("active"); $("amount-label").textContent="NIDHI to redeem"; $("amount").value=5000; quote(); };
+$("amount").oninput = quote;
+$("exec").onclick = execute;
+$("breaker").onclick = () => {
+  S.breaker = !S.breaker;
+  $("breaker").textContent = S.breaker ? "Restore custodian feed" : "Simulate custodian feed outage";
+  log("alert", S.breaker ? "PoR feed stale >24h — REDEEM-ONLY (minting blocked, exits open)" : "PoR feed restored — minting re-enabled");
+  render();
+};
+
+/* ---------------- audit trail rendering + verification ---------------- */
+let CHAIN = null;
+async function renderTrail(){
+  CHAIN = await computeChain();
+  $("trail").querySelector("tbody").innerHTML = CHAIN.map(e => {
+    const isAtt = e.event.includes("ATTESTATION");
+    const cr = isFinite(e.cr) ? fmt$(e.cr*100,2)+"%" : "n/a";
+    return `<tr class="${isAtt?'attest':''}"><td>${e.seq}</td><td>${e.ts.slice(0,10)}</td><td>${e.event}</td>`+
+           `<td>${fmt$(e.reserve_g/1000,0)} kg</td><td>${fmtI(e.supply)}</td><td>${cr}</td>`+
+           `<td class="hash">${e.hash.slice(0,10)}…${e.hash.slice(-6)}</td></tr>`;
+  }).join("");
+  const head = CHAIN[CHAIN.length-1].hash;
+  $("head-hash").textContent = head;
+  window.__chainHead = head;
+}
+async function verifyChain(opts){
+  const chain = await computeChain(opts && opts.tamper);
+  let ok = true, detail = "";
+  // 1. links
+  for (let i=0;i<chain.length;i++){
+    const expectedPrev = i === 0 ? "0".repeat(64) : chain[i-1].hash;
+    if (chain[i].prev !== expectedPrev){ ok=false; detail=`link broken at seq ${i}`; break; }
+    if (chain[i].reserve_g < chain[i].supply){ ok=false; detail=`invariant broken at seq ${i}`; break; }
+  }
+  // 2. head matches the published document
+  const head = chain[chain.length-1].hash;
+  const headMatch = head === PUBLISHED_HEAD;
+  if (ok && !headMatch){ ok=false; detail = "head ≠ published"; }
+  return { ok, headMatch, head, detail };
+}
+$("verify").onclick = async () => {
+  const btn = $("verify"); btn.disabled = true; btn.textContent = "Verifying…";
+  const r = await verifyChain();
+  const v = $("verdict"); v.style.display = "inline-flex";
+  if (r.ok){ v.className = "verdict good"; v.textContent = `✓ Chain verified — head matches ${PUBLISHED_HEAD.slice(0,10)}…, invariant holds at all 8 entries`; }
+  else { v.className = "verdict bad"; v.textContent = `✗ ${r.detail}`; }
+  btn.disabled = false; btn.textContent = "Verify chain";
+};
+
+/* ---------------- boot ---------------- */
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function syncScheme(){ document.body.dataset.mode = mq.matches ? "dark" : "light"; document.body.dataset.palette = "#2a78d6,#1baf7a"; }
+syncScheme(); mq.addEventListener("change", syncScheme);
+
+renderVault(); venueTick(); render();
+log("mint", "Console live at trail head: 1,048,000 NIDHI against 1,070 kg attested (CR 102.10%)");
+renderTrail();
+
+// exposed for selftest.js (?selftest=1)
+window.__sim = { S, V, render, renderVault, renderVenue2, venueTick, log,
+                 computeChain, verifyChain, barsAt, canon, sha, barsRoot,
+                 PUBLISHED_HEAD, TRAIL, get chain(){ return CHAIN; } };
+setInterval(tick, 3000);
+</script>
+<script src="./selftest.js"></script>
+</body>
+</html>
